@@ -1,0 +1,319 @@
+diff --git a/frontend/index.html b/frontend/index.html
+index e230ffc..bd29d0d 100644
+--- a/frontend/index.html
++++ b/frontend/index.html
+@@ -3,6 +3,7 @@
+ 
+   <head>
+     <meta charset="UTF-8" />
++    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+     <link rel="icon" type="image/png" href="/icon.png" />
+     <link rel="apple-touch-icon" href="/icon.png" />
+diff --git a/frontend/src/components/ui/PayloadDetailPanel.jsx b/frontend/src/components/ui/PayloadDetailPanel.jsx
+index 7e19c5a..e0abf8d 100644
+--- a/frontend/src/components/ui/PayloadDetailPanel.jsx
++++ b/frontend/src/components/ui/PayloadDetailPanel.jsx
+@@ -111,7 +111,9 @@ const PayloadDetailPanel = ({
+   };
+ 
+   useEffect(() => {
+-    const urls = getReadmeUrls(payload, srcUrl);
++    const urls = getReadmeUrls(payload, srcUrl).filter(url => {
++      try { return new URL(url, window.location.href).origin === window.location.origin; } catch { return false; }
++    });
+     if (urls.length === 0) {
+       return;
+     }
+diff --git a/frontend/src/utils/emoji.js b/frontend/src/utils/emoji.js
+index 9e21275..1bb0f02 100644
+--- a/frontend/src/utils/emoji.js
++++ b/frontend/src/utils/emoji.js
+@@ -3,85 +3,6 @@ import identifiers from '../assets/emoji/identifiers.js';
+ // Match the longest known sequence, including flags, skin tones and ZWJ/tag
+ // sequences. Variation selectors don't change which Twemoji artwork is used.
+ const root = new Map();
+-const sheets = new WeakMap();
+-export const EMOJI_BASE_URL = 'https://cdn.jsdelivr.net/gh/jdecked/twemoji@v15.1.0/assets/72x72/';
+-const CACHE_KEY = 'twemoji-v15.1.0-png';
+-const MAX_CACHED_IMAGES = 128;
+-const MAX_IMAGE_SIZE = 24000;
+-const isImage = value => typeof value === 'string' && value.length <= MAX_IMAGE_SIZE && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(value);
+-
+-function artworkCache() {
+-  try {
+-    const saved = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
+-    return Object.fromEntries(Object.entries(saved).filter(([key, value]) => /^[a-f0-9-]+$/.test(key) && isImage(value)).slice(-MAX_CACHED_IMAGES));
+-  } catch { return {}; }
+-}
+-
+-function cacheArtwork(identifier, entry) {
+-  // Display is already handled by the native image loader. These optional APIs
+-  // must never determine whether an emoji can be rendered on older PS5 WebKit.
+-  if (typeof fetch !== 'function' || typeof FileReader !== 'function') return;
+-  Promise.resolve().then(() => fetch(`${EMOJI_BASE_URL}${identifier}.png`, { cache: 'force-cache' }))
+-    .then(response => { if (!response.ok) throw Error('Emoji unavailable'); return response.blob(); })
+-    .then(blob => new Promise((resolve, reject) => {
+-      if ((blob.type && blob.type !== 'image/png') || blob.size > MAX_IMAGE_SIZE * 0.75) { reject(); return; }
+-      const reader = new FileReader();
+-      reader.onload = () => resolve(reader.result);
+-      reader.onerror = reject;
+-      // Older WebKit can omit the MIME type on Response.blob(). Normalize it
+-      // before FileReader creates the data URL used by the persistent cache.
+-      reader.readAsDataURL(blob.type ? blob : new Blob([blob], { type: 'image/png' }));
+-    }))
+-    .then(image => {
+-      if (!isImage(image)) return;
+-      entry.cache[identifier] = image;
+-      const keys = Object.keys(entry.cache);
+-      if (keys.length > MAX_CACHED_IMAGES) delete entry.cache[keys[0]];
+-      try { localStorage.setItem(CACHE_KEY, JSON.stringify(entry.cache)); } catch { /* HTTP cache remains available */ }
+-    })
+-    .catch(() => {}); // Failed persistence leaves the displayed CDN image intact.
+-}
+-
+-function ensureEmojiRule(identifier) {
+-  if (typeof document === 'undefined') return;
+-  let entry = sheets.get(document);
+-  if (!entry) {
+-    const style = document.createElement('style');
+-    style.setAttribute('data-emoji-images', '');
+-    document.head.appendChild(style);
+-    entry = { sheet: style.sheet, seen: new Set(), rules: new Map(), cache: artworkCache() };
+-    sheets.set(document, entry);
+-  }
+-  if (entry.seen.has(identifier)) return;
+-  entry.seen.add(identifier);
+-  // Only trusted manifest identifiers reach these rules. Do not depend on
+-  // insertRule's return value; some older WebKit builds omit it.
+-  let rule = entry.rules.get(identifier);
+-  if (!rule) {
+-    const index = entry.sheet.cssRules.length;
+-    entry.sheet.insertRule(`.markdown-body .emoji-${identifier}{}`, index);
+-    rule = entry.sheet.cssRules[index];
+-    entry.rules.set(identifier, rule);
+-  }
+-  const show = url => {
+-    rule.style.backgroundImage = `url("${url}")`;
+-    rule.style.textIndent = '-9999px';
+-  };
+-  const load = (url, onLoad, onError) => {
+-    const image = new Image();
+-    image.onload = onLoad;
+-    image.onerror = onError;
+-    image.src = url;
+-  };
+-  const loadCDN = () => {
+-    const url = `${EMOJI_BASE_URL}${identifier}.png`;
+-    load(url, () => { show(url); cacheArtwork(identifier, entry); }, () => { entry.seen.delete(identifier); });
+-  };
+-  if (entry.cache[identifier]) {
+-    const saved = entry.cache[identifier];
+-    load(saved, () => show(saved), () => { delete entry.cache[identifier]; loadCDN(); });
+-  } else loadCDN();
+-}
+ identifiers.forEach(identifier => {
+   let branch = root;
+   for (const point of identifier.split('-').filter(hex => hex !== 'fe0f')) {
+@@ -116,27 +37,6 @@ export function emojiSegments(text) {
+ }
+ 
+ export function replaceEmojiText(element) {
+-  const document = element.ownerDocument;
+-  const walker = document.createTreeWalker(element, 4); // SHOW_TEXT
+-  const nodes = [];
+-  while (walker.nextNode()) nodes.push(walker.currentNode);
+-  for (const node of nodes) {
+-    const segments = emojiSegments(node.nodeValue);
+-    if (!segments.some(segment => segment.identifier !== undefined)) continue;
+-    const fragment = document.createDocumentFragment();
+-    for (const segment of segments) {
+-      if (segment.identifier === undefined) fragment.appendChild(document.createTextNode(segment.text));
+-      else {
+-        ensureEmojiRule(segment.identifier);
+-        const span = document.createElement('span');
+-        span.className = `emoji emoji-${segment.identifier}`;
+-        span.setAttribute('role', 'img');
+-        span.setAttribute('aria-label', segment.text);
+-        // Keep copyable/accessible text; CSS hides the unsupported native glyph.
+-        span.textContent = segment.text;
+-        fragment.appendChild(span);
+-      }
+-    }
+-    node.parentNode.replaceChild(fragment, node);
+-  }
++  // Offline: retain accessible native Unicode, without remote artwork requests.
++  void element;
+ }
+diff --git a/frontend/tests/markdown.test.mjs b/frontend/tests/markdown.test.mjs
+index ef72d81..b4891bd 100644
+--- a/frontend/tests/markdown.test.mjs
++++ b/frontend/tests/markdown.test.mjs
+@@ -59,7 +59,20 @@ test('Twemoji matcher covers every artwork and shortcode without splitting combi
+   assert.deepEqual(emojiSegments('plain 123 # text :unknown:'), [{text: 'plain 123 # text :unknown:'}]);
+ });
+ 
+-test('emoji artwork URLs are pinned to an immutable public CDN version', async () => {
+-  const { EMOJI_BASE_URL } = await import('../src/utils/emoji.js');
+-  assert.equal(EMOJI_BASE_URL, 'https://cdn.jsdelivr.net/gh/jdecked/twemoji@v15.1.0/assets/72x72/');
++test('offline emoji rendering never requests external artwork', async () => {
++  const { replaceEmojiText } = await import('../src/utils/emoji.js');
++  const originalFetch = globalThis.fetch;
++  const originalImage = globalThis.Image;
++  let requests = 0;
++  globalThis.fetch = () => { requests++; throw Error('external fetch'); };
++  globalThis.Image = class { constructor() { requests++; } };
++  try {
++    const element = { textContent: 'hello 👩🏽‍💻' };
++    replaceEmojiText(element);
++    assert.equal(element.textContent, 'hello 👩🏽‍💻');
++    assert.equal(requests, 0);
++  } finally {
++    globalThis.fetch = originalFetch;
++    globalThis.Image = originalImage;
++  }
+ });
+diff --git a/src/main.c b/src/main.c
+index 833bb46..38fbe6e 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -88,12 +88,8 @@ int main(int argc, char *argv[]) {
+ 
+     /* The loader transfer may encounter a closed socket before services start. */
+     signal(SIGPIPE, SIG_IGN);
+-    char update_path[1024], update_version[64];
+-    if (repository_check_self_update(update_path, sizeof(update_path), update_version, sizeof(update_version))) {
+-        pldmgr_log("[PLDMGR] Handing off to self-update %s\n", update_version);
+-        if (ps5_launch_self_update(update_path) == 0) return 0;
+-        pldmgr_log("[PLDMGR] Self-update handoff failed; continuing startup.\n");
+-    }
++    /* Audited build: retain this reviewed manager instead of automatically
++     * handing off to an unreviewed ELF already present in local storage. */
+ 
+     /* Initialize PS5 System Services */
+     pldmgr_log("[PLDMGR] Initializing system services...\n");
+@@ -139,7 +135,7 @@ int main(int argc, char *argv[]) {
+     pldmgr_log("[PLDMGR] Server is running. Visit /shutdown to exit.\n");
+ 
+     /* Try cache refresh */
+-    repository_ensure_fresh(0);
++    /* Audited offline build: never refresh a remote catalog at startup. */
+ 
+     /* Startup Notification - Only show if browser autostart is off */
+     char current_ip[64] = "unknown";
+diff --git a/src/repository.c b/src/repository.c
+index 2f08849..604b621 100644
+--- a/src/repository.c
++++ b/src/repository.c
+@@ -38,7 +38,7 @@ static size_t write_data(void *ptr, size_t size, size_t nmemb, void *context) {
+ 
+ int download_to_file_limited(const char *url, const char *out_path, size_t limit) {
+     if (!url || !out_path || !limit ||
+-        (strncasecmp(url, "https://", 8) && strncasecmp(url, "http://", 7))) return -1;
++        strncasecmp(url, "https://", 8)) return -1;
+     FILE *fp = fopen(out_path, "wb");
+     if (!fp) return -1;
+     CURL *curl = curl_easy_init();
+@@ -61,11 +61,11 @@ int download_to_file_limited(const char *url, const char *out_path, size_t limit
+         SET_OPTION(CURLOPT_MAXREDIRS, 5L);
+         SET_OPTION(CURLOPT_MAXFILESIZE_LARGE, (curl_off_t)limit);
+ #if LIBCURL_VERSION_NUM >= 0x075500
+-        SET_OPTION(CURLOPT_PROTOCOLS_STR, "http,https");
+-        SET_OPTION(CURLOPT_REDIR_PROTOCOLS_STR, strncasecmp(url, "https://", 8) ? "http,https" : "https");
++        SET_OPTION(CURLOPT_PROTOCOLS_STR, "https");
++        SET_OPTION(CURLOPT_REDIR_PROTOCOLS_STR, "https");
+ #else
+-        SET_OPTION(CURLOPT_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
+-        SET_OPTION(CURLOPT_REDIR_PROTOCOLS, strncasecmp(url, "https://", 8) ? (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS) : (long)CURLPROTO_HTTPS);
++        SET_OPTION(CURLOPT_PROTOCOLS, (long)CURLPROTO_HTTPS);
++        SET_OPTION(CURLOPT_REDIR_PROTOCOLS, (long)CURLPROTO_HTTPS);
+ #endif
+         res = curl_easy_perform(curl);
+         long status = 0;
+@@ -90,7 +90,7 @@ int download_to_file(const char *url, const char *out_path) {
+ 
+ int repository_checksum_valid(const char *checksum) {
+     if (!checksum) return 0;
+-    if (!checksum[0]) return 1; /* Missing/empty remains optional. */
++    if (!checksum[0]) return 0; /* Audited build: SHA-256 is required. */
+     if (strlen(checksum) != 64) return 0;
+     for (size_t i = 0; i < 64; i++)
+         if (!((checksum[i] >= '0' && checksum[i] <= '9') ||
+diff --git a/src/sources.c b/src/sources.c
+index e924cdc..93e62e5 100644
+--- a/src/sources.c
++++ b/src/sources.c
+@@ -320,6 +320,10 @@ static int ensure_catalog_fresh(const char *url, int force_refresh) {
+ 
+     char cache_path[512], ts_path[512];
+     get_cache_paths(url, cache_path, sizeof(cache_path), ts_path, sizeof(ts_path));
++    /* Audited build: only explicit refresh/install actions may use Internet.
++     * A read request uses any existing cache, regardless of its age. */
++    if (!force_refresh) return access(cache_path, F_OK) == 0 ? 0 : -1;
++
+ 
+     long last_update = 0;
+     time_t now = time(NULL);
+@@ -487,7 +491,7 @@ static int missing_icons(IconCatalog *icons, RepoPayload *items, size_t count, c
+     for (size_t i = 0; i < 32; i++) snprintf(digest + 2*i, 3, "%02x", hash[i]);
+     free(missing); return n ? 1 : 0;
+ }
+-static void ensure_icons(const char *source, const char *catalog, RepoPayload *items, size_t count, char revision[65]) {
++static void ensure_icons(const char *source, const char *catalog, RepoPayload *items, size_t count, char revision[65], int allow_download) {
+     char url[1024], path[512], meta[512]; revision[0] = 0;
+     if (resolve_icons_url(source, catalog, url)) return;
+     icon_paths(source, path, meta);
+@@ -505,7 +509,7 @@ static void ensure_icons(const char *source, const char *catalog, RepoPayload *i
+     int changed = strcmp(old_url, url) != 0;
+     int due = !cached || changed || now < updated || now - updated >= ICON_REFRESH_SECONDS || unknown > 0;
+     int retry = strcmp(attempt_url, url) || strcmp(old_missing, missing) || now < attempted || now - attempted >= ICON_RETRY_SECONDS;
+-    if (unknown >= 0 && due && retry) {
++    if (allow_download && unknown >= 0 && due && retry) {
+         char temporary[544]; snprintf(temporary, sizeof(temporary), "%s.tmp-XXXXXX", path);
+         int fd = mkstemp(temporary);
+         if (fd >= 0) {
+@@ -674,7 +678,7 @@ static size_t repository_list_locked(char *buf, size_t size, int force_refresh)
+ 
+             update_source_catalog_name(&sources[si], cached, cached_size);
+ 
+-            ensure_icons(sources[si].url, cached, items, count, icons_revision);
++            ensure_icons(sources[si].url, cached, items, count, icons_revision, force_refresh);
+             free(cached);
+         }
+ 
+@@ -814,6 +818,10 @@ static int repo_install(const char *source_url, const char *id,
+     free(sources);
+ 
+     int self_update = !strcmp(safe_id, "pldmgr") && is_pldmgr_official_source(src.url);
++    if (self_update) {
++        json_append(&jb, "{\"ok\":false,\"message\":\"This audited build requires a separately reviewed Payload Manager update\"}");
++        return -1;
++    }
+     if (is_pldmgr_name(safe_id) && (!self_update ||
+         (source_url && source_url[0] && !is_pldmgr_official_source(source_url) && strcmp(source_url, src.id)))) {
+         json_append(&jb, "{\"ok\":false,\"message\":\"Payload Manager updates require the official repository\"}"); return -1;
+@@ -977,8 +985,8 @@ static int repo_install(const char *source_url, const char *id,
+         if ((self_update ? repository_self_update_entry_valid(entry, src.url) : repository_entry_valid(entry)) &&
+             download_to_file(entry->url, part_path) == 0) {
+             char calc[65];
+-            if (!entry->checksum[0] ||
+-                (!compute_sha256_file(part_path, calc) && !strcasecmp(calc, entry->checksum))) {
++            if (repository_checksum_valid(entry->checksum) &&
++                !compute_sha256_file(part_path, calc) && !strcasecmp(calc, entry->checksum)) {
+                 installed_bytes_verified = 1; break;
+             }
+         }
+diff --git a/tools/check_frontend_bundle.mjs b/tools/check_frontend_bundle.mjs
+index f53d9cb..44f0225 100644
+--- a/tools/check_frontend_bundle.mjs
++++ b/tools/check_frontend_bundle.mjs
+@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
+ 
+ const html = await readFile(new URL('../frontend/dist/index.html', import.meta.url), 'utf8')
+ assert.ok(html.includes('name="emoji-attribution"'), 'emoji artwork attribution must survive the build')
+-assert.ok(html.includes('https://cdn.jsdelivr.net/gh/jdecked/twemoji@v15.1.0/assets/72x72/'), 'emoji artwork must use the pinned CDN version')
++assert.ok(!html.includes('https://cdn.jsdelivr.net/gh/jdecked/twemoji@v15.1.0/assets/72x72/'), 'offline UI must not load CDN artwork')
++assert.ok(html.includes('connect-src &') || html.includes("connect-src 'self'"), 'same-origin CSP must survive the build')
+ assert.ok(html.length < 1200000, 'frontend must remain below the pre-CDN bundle size')
+-console.log('Production bundle: pinned Twemoji CDN, attribution and compact HTML verified')
++console.log('Production bundle: no CDN artwork, same-origin CSP and compact HTML verified')

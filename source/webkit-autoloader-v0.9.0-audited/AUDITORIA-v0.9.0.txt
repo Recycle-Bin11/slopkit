@@ -1,0 +1,98 @@
+AUDITORIA ESTATICA Y COMPILACION — PS5 WebKit Autoloader 0.9.0-audited
+Fecha local: 7 de diciembre de 2026 (Guatemala)
+
+RESULTADO
+No se encontraron indicios de malware, exfiltración, mineros, credenciales robadas,
+servidor de control oculto ni telemetría externa oculta en las rutas revisadas.
+Esto no demuestra ausencia absoluta de malware o vulnerabilidades. No se ejecutó
+la cadena en una PS5 ni se capturó tráfico de una consola real.
+
+CRITERIO DE RED ACORDADO
+Sin consultas externas automáticas al iniciar o abrir el panel. Las acciones
+explícitas de actualizar catálogo, añadir una fuente o instalar/actualizar un
+payload pueden usar Internet. No es una compilación con Internet totalmente
+bloqueado. La instalación y ejecución con recursos locales funciona sin Internet;
+la instalación inicial desde PC y el panel LAN requieren red local.
+
+CAMBIOS DE SEGURIDAD
+- Eliminada la actualización automática del catálogo al arrancar.
+- Leer catálogos usa sólo caché local, aunque esté vieja o ausente. Únicamente
+  force_refresh explícito descarga catálogos o sus iconos.
+- HTTPS obligatorio, validación de certificado y hostname, sin reintento inseguro
+  y sin redirección a HTTP. SHA-256 válido y coincidente obligatorio para ELFs
+  y BINs remotos; no basta con que la descarga termine correctamente.
+- El frontend conserva recursos propios; CSP de mismo origen bloquea fetch,
+  imágenes y otras cargas externas. No descarga Twemoji de jsDelivr ni README
+  automáticamente de GitHub. Los emojis usan Unicode; en PS5 pueden verse distinto.
+- elfldr escucha en loopback y rechaza URIs HTTP/HTTPS; conserva archivos locales
+  y transferencia de bytes de payloads.
+- Servidor temporal del instalador enlazado explícitamente a 127.0.0.1.
+- Host Python: eliminado el sondeo de ruta hacia 8.8.8.8. Para instalación desde
+  PC se debe pasar --ip DIRECCION_LAN_DEL_PC. Su DNS responde localmente sin
+  reenviar consultas a un DNS de Internet.
+- Desactivados el handoff automático y la autoactualización de Payload Manager,
+  para que otro gestor sin revisar no sustituya silenciosamente esta compilación.
+
+COMPORTAMIENTOS REVISADOS QUE NO SON MALWARE
+El programa modifica permisos y memoria de la consola como parte del jailbreak,
+instala accesos del menú y cierra ciertas aplicaciones de entrada. El autoload
+ejecuta archivos que el usuario haya configurado. @sync copia/sustituye archivos
+en /data/ps5_autoloader. La reparación de caché puede limpiar datos de WebKit del
+usuario activo. Payload Manager guarda configuración, historial y archivos en
+/data/pldmgr; sus funciones de borrar/mover procesos y archivos son explícitas.
+Los logs/eventos/beacons del frontend son de mismo origen, no analytics externos.
+Poops conserva código histórico de diagnóstico en el repositorio remote-loader,
+pero no se incluye ni se ejecuta en el instalador 0.9.0 generado.
+
+LIMITES Y RIESGOS CONCRETOS
+Payload Manager sigue exponiendo el panel en LAN:8084 y tiene protección de origen
+para navegadores, pero no autenticación de usuarios. Un cliente de la LAN puede
+administrar/ejecutar payloads. El hash de un catálogo HTTPS comprueba integridad,
+no que el autor del payload sea confiable ni que ese payload carezca de malware.
+Los payloads externos elegidos por el usuario y autoload quedan fuera de esta
+auditoría y pueden cambiar el comportamiento. La verificación de esta entrega
+cubre el gestor incluido en el ELF, no otros binarios que ya tenga tu consola.
+No se ejecutaron todas las pruebas nativas Linux de upstream en Windows ni una
+prueba de estabilidad por firmware. No se garantiza ausencia de kernel panics.
+
+ALCANCE Y PROCEDENCIA
+Inventario completo con SHA-256 de 2571 archivos versionados de ocho
+árboles fuente, revisión estática de entradas, red, persistencia, descarga,
+ejecución, escrituras/borrado y scripts de compilación. Incluye instalador,
+unified-autoloader 0.1.8, Payload Manager 0.6.6, elfldr 0.28, remote-loader,
+Wobkot/Relapse, kexp 0.8 y el SDK. Las revisiones exactas están en el JSON adjunto.
+Las dependencias npm se instalaron desde package-lock.json con integridad y sin
+ejecutar scripts de instalación. No se afirma una auditoría línea por línea de
+cada dependencia npm, LLVM o biblioteca criptográfica de terceros.
+Se reutilizaron las bibliotecas de la auditoría anterior: libmicrohttpd 1.0.1,
+curl 8.18.0, mbedTLS 3.6.0 y su CA bundle. LLVM 18.1.8. SDK recompilado desde
+6dfb63e80473652badecb1bbe56897a884fd0733 (adaptación de enlaces simbólicos para Windows).
+No se descargó el ELF oficial para usarlo como si fuera una recompilación.
+
+VALIDACION
+- Compilaron Payload Manager, unified-autoloader, elfldr y el instalador desde fuente.
+- Frontend: ESLint y 131 pruebas pasaron; bundle sin CDN con CSP comprobado.
+- WebKit: las cinco suites de make test pasaron.
+- Harness que compila las funciones reales del catálogo y validación SHA-256:
+  caché ausente o existente => cero llamadas al transporte; refresh explícito
+  => una llamada. Hash ausente, corto o no hexadecimal => rechazado.
+- TLS, gate de iconos, arranque, URI y loopback: comprobaciones de código pasaron.
+- kexp recompilado: idéntico byte por byte al archivo vendorizado.
+- 68 recursos del registro generado están presentes en el ELF final.
+- Payload Manager extraído del unified coincide exactamente con el revisado.
+- Los ELFs locales de unified y elfldr están en el registro del instalador.
+- El host Python contiene exactamente el mismo instalador y elfldr.
+- ELF64 little-endian x86-64 PIE verificado para los cuatro componentes.
+
+INSTALADOR
+Archivo: webkit-autoloader-installer_v0.9.0-audited.elf
+Tamaño: 1819968 bytes
+SHA-256: 0a5167b1b8a2091fcca37b791a640b4a3a33bb2319d87659d51cafae7642fd7f
+Versión de aplicación/caché: 0.9.0-audited (build modificado, no release oficial).
+
+INSTALACION
+Usa el instalador ELF como en versiones anteriores. Si partes de una consola sin
+jailbreak, el host Python incluido sirve la instalación por LAN: ejecutar con
+Python 3 y --ip DIRECCION_LAN_DEL_PC. No se probó físicamente en una PS5.
+El código y modificaciones se conservan en el ZIP de fuentes y en parches.
+Licencias originales conservadas; modificaciones distribuidas bajo GPL-3.0.

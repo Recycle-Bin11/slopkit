@@ -1,0 +1,22 @@
+diff --git a/host.py b/host.py
+index 3fb7481..9a5c0b3 100644
+--- a/host.py
++++ b/host.py
+@@ -116,15 +116,8 @@ def bind_hint(service, port, exc):
+ # --- local IP --------------------------------------------------------------
+ 
+ def detect_local_ip():
+-    """Best-effort LAN IP. No traffic is actually transmitted (UDP connect)."""
+-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+-    try:
+-        s.connect(("8.8.8.8", 80))
+-        return s.getsockname()[0]
+-    except OSError:
+-        return "127.0.0.1"
+-    finally:
+-        s.close()
++    """Offline build: pass --ip with the PC LAN address when hosting for PS5."""
++    return "127.0.0.1"
+ 
+ 
+ def validate_ip(value):

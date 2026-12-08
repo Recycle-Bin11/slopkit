@@ -1,0 +1,46 @@
+diff --git a/src/main.c b/src/main.c
+index 0a95114..1d768e9 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -10,6 +10,8 @@
+  */
+ 
+ #include <microhttpd.h>
++#include <arpa/inet.h>
++#include <netinet/in.h>
+ #include <signal.h>
+ #include <stdatomic.h>
+ #include <stdint.h>
+@@ -115,9 +117,14 @@ int main(void) {
+     signal(SIGTERM, SIG_IGN);
+ 
+     /* Start the MHD daemon using a thread pool to handle concurrent AppCache requests. */
++    struct sockaddr_in loopback = {0};
++    loopback.sin_family = AF_INET;
++    loopback.sin_port = htons(WKALI_PORT);
++    loopback.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+     daemon = MHD_start_daemon(MHD_USE_INTERNAL_POLLING_THREAD | MHD_USE_DEBUG,
+                               WKALI_PORT, NULL, NULL, &http_on_request,
+                               NULL, 
++                              MHD_OPTION_SOCK_ADDR, (struct sockaddr *)&loopback,
+                               MHD_OPTION_THREAD_POOL_SIZE, (unsigned int)8,
+                               MHD_OPTION_END);
+ 
+diff --git a/third_party/ps5-elfldr b/third_party/ps5-elfldr
+--- a/third_party/ps5-elfldr
++++ b/third_party/ps5-elfldr
+@@ -1 +1 @@
+-Subproject commit 8e1af353821ab7147ac0cbe298453135b0b7d350
++Subproject commit 8e1af353821ab7147ac0cbe298453135b0b7d350-dirty
+diff --git a/third_party/ps5-unified-autoloader b/third_party/ps5-unified-autoloader
+--- a/third_party/ps5-unified-autoloader
++++ b/third_party/ps5-unified-autoloader
+@@ -1 +1 @@
+-Subproject commit eb06156424e55d43ee5266e9b16e43984ada46d1
++Subproject commit eb06156424e55d43ee5266e9b16e43984ada46d1-dirty
+diff --git a/third_party/ps5-webkit-remote-loader b/third_party/ps5-webkit-remote-loader
+--- a/third_party/ps5-webkit-remote-loader
++++ b/third_party/ps5-webkit-remote-loader
+@@ -1 +1 @@
+-Subproject commit 1d866c4ed99a5207f5368420b5643b41a918ab30
++Subproject commit 1d866c4ed99a5207f5368420b5643b41a918ab30-dirty

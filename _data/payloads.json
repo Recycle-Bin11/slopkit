@@ -24,10 +24,7 @@
     "order": 3
   },
   "webkit-autoloader-installer_v0.4.0-audited.elf": {
-    "title": "Install Offline Mode",
-    "description": "Install the audited offline autoloader.",
-    "info": "v0.4.0 audited build - Recycle-Bin11",
-    "order": 4
+    "hidden": true
   },
   "web-browser-installer.elf": {
     "title": "Add Page Shortcut",
@@ -64,5 +61,11 @@
   },
   "autoload-editor-helper.elf": {
     "hidden": true
+  },
+  "webkit-autoloader-installer_v0.9.0-audited.elf": {
+    "title": "Install Offline Mode",
+    "description": "Install the audited offline autoloader.",
+    "info": "v0.9.0 audited build - Recycle-Bin11",
+    "order": 4
   }
 }
